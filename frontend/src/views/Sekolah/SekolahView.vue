@@ -1,102 +1,175 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, computed, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../../store/auth'
 
 const router = useRouter()
 const authStore = useAuthStore()
 
-const tanggalAktif = ref('')
-const kodeOTP = ref(['4', '8', '2', '9', '1', '7'])
+const isLoading = ref(true)
+const isSubmitting = ref(false)
+const activeTask = ref(null)
 
-onMounted(() => {
+const formRating = reactive({
+  rating: 0,
+  catatan: ''
+})
+
+const tanggalHariIni = computed(() => {
   const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }
-  tanggalAktif.value = new Date().toLocaleDateString('id-ID', options)
+  return new Date().toLocaleDateString('id-ID', options)
 })
 
 const handleLogout = () => {
   authStore.logout()
   router.push('/login')
 }
+
+const fetchPengiriman = async () => {
+  isLoading.value = true
+  try {
+    const response = await fetch('http://localhost:8080/api/v1/pengiriman', {
+      headers: { 'Authorization': `Bearer ${authStore.token}` }
+    })
+    const data = await response.json()
+    if (response.ok && data.data.length > 0) {
+      activeTask.value = data.data[data.data.length - 1]
+    }
+  } catch (error) {
+    console.error("Gagal memuat logistik:", error)
+  } finally {
+    isLoading.value = false
+  }
+}
+
+const submitEvaluasi = async () => {
+  if (formRating.rating === 0) return
+  isSubmitting.value = true
+
+  try {
+    const response = await fetch(`http://localhost:8080/api/v1/pengiriman/${activeTask.value.ID}/evaluasi`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${authStore.token}`
+      },
+      body: JSON.stringify({
+        rating: formRating.rating,
+        catatan: formRating.catatan
+      })
+    })
+
+    if (response.ok) {
+      alert("Evaluasi berhasil disimpan!")
+      fetchPengiriman()
+    } else {
+      const errData = await response.json()
+      alert("Gagal: " + errData.error)
+    }
+  } catch (error) {
+    console.error("Error rating:", error)
+  } finally {
+    isSubmitting.value = false
+  }
+}
+
+onMounted(() => {
+  fetchPengiriman()
+})
 </script>
 
-
 <template>
-  <div class="min-h-screen bg-gray-50 flex flex-col max-w-[420px] mx-auto shadow-2xl relative font-sans">
+  <div class="min-h-screen bg-gray-50 flex flex-col max-w-[420px] mx-auto shadow-2xl font-sans relative">
 
-    <header class="bg-white border-b border-gray-200 px-5 py-4 flex justify-between items-center sticky top-0 z-10">
-      <div>
-        <h1 class="text-lg font-bold text-gray-800 tracking-tight">SDN 1 Surabaya</h1>
-        <p class="text-xs font-medium text-gray-500">{{ tanggalAktif }}</p>
+    <header class="bg-blue-600 px-5 py-4 flex justify-between items-center shadow-md">
+      <div class="flex items-center gap-2 text-white">
+        <div class="w-7 h-7 bg-white rounded-md flex items-center justify-center text-blue-600 text-xs font-bold">AG</div>
+        <span class="font-bold tracking-wide">Penerimaan</span>
       </div>
-      <button @click="handleLogout" class="p-2 text-gray-400 hover:text-red-500 transition-colors bg-gray-50 rounded-full">
+      <button @click="handleLogout" class="p-1 hover:text-blue-200 transition-colors text-white">
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg>
       </button>
     </header>
 
-    <main class="flex-1 p-5 overflow-y-auto pb-24">
+    <main class="flex-1 p-5 overflow-y-auto pb-20">
 
-      <div class="bg-white rounded-xl p-5 border border-gray-100 shadow-sm mb-8">
-        <div class="flex items-center justify-between mb-4">
-          <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">Status Pengiriman</span>
-          <span class="px-2 py-1 bg-amber-100 text-amber-700 text-xs font-bold rounded animate-pulse">DI PERJALANAN</span>
+      <div class="flex justify-between items-end mb-4">
+        <div>
+          <h1 class="text-xl font-bold text-gray-800">Status Hari Ini</h1>
+          <p class="text-sm text-gray-500">{{ tanggalHariIni }}</p>
         </div>
-
-        <div class="grid grid-cols-2 gap-4 border-t border-gray-50 pt-4">
-          <div>
-            <p class="text-xs text-gray-500 mb-1">Paket Terjadwal</p>
-            <p class="text-lg font-bold text-gray-800">120 <span class="text-sm font-normal text-gray-400">Porsi</span></p>
-          </div>
-          <div>
-            <p class="text-xs text-gray-500 mb-1">Estimasi Tiba (ETA)</p>
-            <p class="text-lg font-bold text-emerald-600">10:45 <span class="text-sm font-normal text-gray-400">WIB</span></p>
-          </div>
-        </div>
+        <button @click="fetchPengiriman" class="text-blue-600 flex items-center gap-1 text-xs font-semibold hover:text-blue-800">
+          <svg class="w-4 h-4" :class="{'animate-spin': isLoading}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+          Refresh
+        </button>
       </div>
 
-      <div class="bg-white rounded-2xl p-8 border-2 border-emerald-100 shadow-md text-center relative overflow-hidden">
-        <div class="absolute -top-10 -right-10 w-32 h-32 bg-emerald-50 rounded-full blur-2xl opacity-50"></div>
-        <div class="absolute -bottom-10 -left-10 w-32 h-32 bg-emerald-50 rounded-full blur-2xl opacity-50"></div>
+      <div v-if="isLoading" class="text-center py-10 text-gray-400">Memuat data logistik...</div>
 
-        <h2 class="text-sm font-bold text-emerald-800 uppercase tracking-widest mb-2 relative z-10">KODE OTP PENERIMAAN</h2>
-        <p class="text-xs text-gray-500 mb-6 relative z-10">Diktekan 6 digit angka ini kepada kurir saat makanan tiba di sekolah.</p>
+      <div v-else-if="!activeTask" class="bg-white p-8 rounded-xl border border-gray-200 text-center shadow-sm">
+        <div class="text-4xl mb-4">🍽️</div>
+        <h2 class="text-lg font-bold text-gray-700">Belum Ada Jadwal</h2>
+        <p class="text-gray-500 text-sm">Jadwal distribusi makan siang belum dibuat oleh Vendor.</p>
+      </div>
 
-        <div class="flex justify-center gap-2 relative z-10">
-          <template v-for="(digit, index) in kodeOTP" :key="index">
-            <div class="w-10 h-14 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-center shadow-inner">
-              <span class="text-3xl font-bold text-emerald-600 animate-pulse">{{ digit }}</span>
+      <div v-else class="space-y-5">
+
+        <div v-if="activeTask.status === 'PROSES_MASAK'" class="bg-white rounded-xl shadow-sm border border-yellow-200 p-6 text-center">
+          <div class="inline-block p-3 bg-yellow-50 rounded-full mb-3 text-2xl">👨‍🍳</div>
+          <h2 class="text-lg font-bold text-gray-800">Makanan Sedang Disiapkan</h2>
+          <p class="text-sm text-gray-500 mt-2">Dapur umum sedang memproses masakan. Tunggu hingga status berubah menjadi dikirim.</p>
+        </div>
+
+        <div v-else-if="activeTask.status === 'DIKIRIM'" class="bg-white rounded-xl shadow-sm border-2 border-blue-500 overflow-hidden">
+          <div class="bg-blue-600 p-4 text-center text-white">
+            <span class="text-xs font-bold bg-blue-800 px-2 py-1 rounded-full uppercase tracking-wider">Kurir Menuju Sekolah</span>
+            <h2 class="text-lg font-semibold mt-3">Berikan PIN ini kepada Kurir</h2>
+          </div>
+          <div class="p-8 text-center bg-blue-50">
+            <div class="text-5xl font-black tracking-[0.25em] text-blue-700 font-mono select-all">
+              {{ activeTask.token_rahasia }}
             </div>
-          </template>
+            <p class="text-xs text-blue-600 mt-4 font-medium max-w-[250px] mx-auto">
+              Kurir membutuhkan 6-digit PIN ini untuk membuka segel dan mengonfirmasi penyelesaian tugas.
+            </p>
+          </div>
         </div>
+
+        <div v-else-if="activeTask.status === 'SELESAI' && activeTask.rating === 0" class="bg-white rounded-xl shadow-sm border border-emerald-200 overflow-hidden">
+          <div class="bg-emerald-50 p-4 border-b border-emerald-100 text-center">
+            <div class="text-3xl mb-2">✅</div>
+            <h2 class="text-lg font-bold text-emerald-800">Distribusi Selesai!</h2>
+            <p class="text-xs text-emerald-600">Mohon berikan evaluasi kualitas makanan hari ini.</p>
+          </div>
+          <div class="p-5 space-y-4">
+            <div>
+              <label class="block text-sm font-bold text-gray-700 text-center mb-2">Rating Makanan</label>
+              <div class="flex justify-center gap-2">
+                <button v-for="star in 5" :key="star" @click="formRating.rating = star" class="text-4xl focus:outline-none transition-transform hover:scale-110">
+                  <span :class="star <= formRating.rating ? 'text-amber-400' : 'text-gray-200'">★</span>
+                </button>
+              </div>
+            </div>
+            <div>
+              <label class="block text-sm font-bold text-gray-700 mb-1">Catatan Tambahan (Opsional)</label>
+              <textarea v-model="formRating.catatan" rows="3" placeholder="Contoh: Makanan masih hangat, namun sisa nasi cukup banyak karena porsi terlalu besar." class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none resize-none"></textarea>
+            </div>
+            <button @click="submitEvaluasi" :disabled="formRating.rating === 0 || isSubmitting" class="w-full py-3 rounded-lg font-bold transition-all" :class="formRating.rating === 0 || isSubmitting ? 'bg-gray-200 text-gray-400' : 'bg-emerald-600 text-white shadow-lg hover:bg-emerald-700'">
+              {{ isSubmitting ? 'Menyimpan...' : 'Kirim Evaluasi' }}
+            </button>
+          </div>
+        </div>
+
+        <div v-else-if="activeTask.status === 'SELESAI' && activeTask.rating > 0" class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 text-center">
+          <div class="text-4xl mb-3">🌟</div>
+          <h2 class="text-lg font-bold text-gray-800">Terima Kasih!</h2>
+          <p class="text-sm text-gray-500 mb-4">Evaluasi Anda sangat membantu untuk menjaga akuntabilitas dan kualitas gizi siswa.</p>
+          <div class="inline-flex gap-1 text-amber-400 text-xl">
+            <span v-for="n in activeTask.rating" :key="n">★</span>
+          </div>
+        </div>
+
       </div>
-
     </main>
-
-    <nav class="bg-white border-t border-gray-200 fixed bottom-0 w-full max-w-[420px] flex justify-around items-center pb-safe pt-2 px-2 z-20 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
-
-      <button class="flex flex-col items-center p-2 text-emerald-600 w-full">
-        <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path></svg>
-        <span class="text-[10px] font-bold">Dashboard</span>
-      </button>
-
-      <button class="flex flex-col items-center p-2 text-gray-400 hover:text-emerald-500 transition-colors w-full">
-        <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"></path></svg>
-        <span class="text-[10px] font-medium">Lacak Kurir</span>
-      </button>
-
-      <button class="flex flex-col items-center p-2 text-gray-400 hover:text-emerald-500 transition-colors w-full relative">
-        <span class="absolute top-1 right-6 w-2 h-2 bg-red-400 rounded-full border border-white"></span>
-        <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
-        <span class="text-[10px] font-medium">Evaluasi</span>
-      </button>
-
-    </nav>
   </div>
 </template>
-
-<style scoped>
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 16px);
-}
-</style>
-

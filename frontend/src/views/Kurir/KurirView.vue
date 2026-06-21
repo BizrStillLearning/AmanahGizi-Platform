@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../../store/auth'
 
@@ -8,36 +8,57 @@ const authStore = useAuthStore()
 
 const gpsStatus = ref('pasif')
 const isLocating = ref(false)
+const isSubmitting = ref(false)
 const pesanGeofence = ref('')
 const jarakValid = ref(false)
 const inputOtp = ref('')
 const errorOtp = ref('')
+const isLoading = ref(true)
 
-const sekolahLat = -7.265000
-const sekolahLng = 112.750000
-const googleMapsLink = `https://www.google.com/maps/dir/?api=1&destination=${sekolahLat},${sekolahLng}`
+const activeTask = ref(null)
+const currentLat = ref(0)
+const currentLng = ref(0)
+
+const googleMapsLink = computed(() => {
+  if (!activeTask.value) return '#'
+  return `https://www.google.com/maps/search/?api=1&query=${activeTask.value.Sekolah.latitude},${activeTask.value.Sekolah.longitude}`
+})
 
 const handleLogout = () => {
   authStore.logout()
   router.push('/login')
 }
 
+const fetchTugas = async () => {
+  try {
+    const response = await fetch('http://localhost:8080/api/v1/pengiriman', {
+      headers: { 'Authorization': `Bearer ${authStore.token}` }
+    })
+    const data = await response.json()
+    if (response.ok && data.data.length > 0) {
+      const tugas = data.data.find(t => t.status === 'DIKIRIM')
+      activeTask.value = tugas || null
+    }
+  } catch (error) {
+    console.error("Gagal load tugas:", error)
+  } finally {
+    isLoading.value = false
+  }
+}
+
 const hitungJarakHaversine = (lat1, lon1, lat2, lon2) => {
   const R = 6371000
   const dLat = (lat2 - lat1) * Math.PI / 180
   const dLon = (lon2 - lon1) * Math.PI / 180
-
-  const a =
-      Math.sin(dLat/2) * Math.sin(dLat/2) +
+  const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
       Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon/2) * Math.sin(dLon/2)
-
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a))
-  const d = R * c
-
-  return d
+  return R * c
 }
 
 const verifikasiLokasi = () => {
+  if (!activeTask.value) return
+
   if (!navigator.geolocation) {
     pesanGeofence.value = 'Browser Anda tidak mendukung sensor GPS.'
     gpsStatus.value = 'error'
@@ -50,10 +71,13 @@ const verifikasiLokasi = () => {
   navigator.geolocation.getCurrentPosition(
       (position) => {
         gpsStatus.value = 'aktif'
-        const kurirLat = position.coords.latitude
-        const kurirLng = position.coords.longitude
+        currentLat.value = position.coords.latitude
+        currentLng.value = position.coords.longitude
 
-        const jarakMeter = hitungJarakHaversine(sekolahLat, sekolahLng, kurirLat, kurirLng)
+        const jarakMeter = hitungJarakHaversine(
+            activeTask.value.Sekolah.latitude, activeTask.value.Sekolah.longitude,
+            currentLat.value, currentLng.value
+        )
         const jarakBulat = Math.round(jarakMeter)
 
         if (jarakBulat <= 50) {
@@ -61,7 +85,7 @@ const verifikasiLokasi = () => {
           pesanGeofence.value = `Sukses! Anda berada di area sekolah (${jarakBulat}m). Silakan input OTP.`
         } else {
           jarakValid.value = false
-          pesanGeofence.value = `Gagal. Posisi Anda terdeteksi di luar area sekolah tujuan! (Jarak: ${jarakBulat}m)`
+          pesanGeofence.value = `Posisi Anda terdeteksi di luar radius sekolah! (Jarak: ${jarakBulat}m)`
         }
         isLocating.value = false
       },
@@ -74,7 +98,16 @@ const verifikasiLokasi = () => {
   )
 }
 
-const submitOtp = () => {
+const simulasiLokasiTepat = () => {
+  if (!activeTask.value) return
+  gpsStatus.value = 'aktif'
+  currentLat.value = activeTask.value.Sekolah.latitude
+  currentLng.value = activeTask.value.Sekolah.longitude
+  jarakValid.value = true
+  pesanGeofence.value = `[DEV MODE] Bypass GPS Sukses (0m). Silakan input OTP.`
+}
+
+const submitOtp = async () => {
   errorOtp.value = ''
 
   if (!inputOtp.value || inputOtp.value.length < 6) {
@@ -82,18 +115,45 @@ const submitOtp = () => {
     return
   }
 
-  if (inputOtp.value !== '482917') {
-    errorOtp.value = 'Kode OTP tidak cocok! Coba cek kembali.'
-    return
+  isSubmitting.value = true
+
+  try {
+    const response = await fetch(`http://localhost:8080/api/v1/pengiriman/${activeTask.value.ID}/selesai`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${authStore.token}`
+      },
+      body: JSON.stringify({
+        otp: inputOtp.value,
+        latitude: currentLat.value,
+        longitude: currentLng.value
+      })
+    })
+
+    const data = await response.json()
+
+    if (response.ok) {
+      alert(`Berhasil! ${data.message}`)
+      activeTask.value = null
+      inputOtp.value = ''
+      jarakValid.value = false
+      pesanGeofence.value = ''
+    } else {
+      errorOtp.value = data.error
+    }
+  } catch (error) {
+    console.error("Error validasi:", error)
+    errorOtp.value = "Terjadi kesalahan sistem."
+  } finally {
+    isSubmitting.value = false
   }
-
-  alert('Pengiriman Sukses! Insentif berhasil ditambahkan.')
-  inputOtp.value = ''
-  jarakValid.value = false
-  pesanGeofence.value = ''
 }
-</script>
 
+onMounted(() => {
+  fetchTugas()
+})
+</script>
 
 <template>
   <div class="min-h-screen bg-gray-100 flex flex-col max-w-[420px] mx-auto shadow-2xl relative font-sans">
@@ -115,11 +175,10 @@ const submitOtp = () => {
     </header>
 
     <main class="flex-1 p-5 overflow-y-auto pb-24 space-y-5">
-
       <div class="grid grid-cols-2 gap-4">
         <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200">
           <p class="text-xs text-gray-500 font-medium mb-1">Sisa Antaran</p>
-          <p class="text-2xl font-bold text-gray-800">3 <span class="text-sm font-normal text-gray-400">Sekolah</span></p>
+          <p class="text-2xl font-bold text-gray-800">{{ activeTask ? '1' : '0' }} <span class="text-sm font-normal text-gray-400">Sekolah</span></p>
         </div>
         <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200">
           <p class="text-xs text-gray-500 font-medium mb-1">Insentif Hari Ini</p>
@@ -127,15 +186,25 @@ const submitOtp = () => {
         </div>
       </div>
 
-      <div class="bg-white rounded-xl shadow-sm border-2 border-emerald-100 overflow-hidden">
+      <div v-if="isLoading" class="text-center py-10 text-gray-400 animate-pulse">
+        Menyinkronkan data dengan satelit...
+      </div>
+
+      <div v-else-if="!activeTask" class="bg-white p-8 rounded-xl border border-gray-200 text-center shadow-sm">
+        <div class="text-4xl mb-4">☕</div>
+        <h2 class="text-lg font-bold text-gray-700">Tidak Ada Tugas</h2>
+        <p class="text-gray-500 text-sm">Standby. Menunggu Vendor dapur umum menyerahkan logistik.</p>
+      </div>
+
+      <div v-else class="bg-white rounded-xl shadow-sm border-2 border-emerald-100 overflow-hidden">
         <div class="bg-emerald-50 px-5 py-3 border-b border-emerald-100 flex justify-between items-center">
           <span class="text-xs font-bold text-emerald-800 uppercase tracking-wider">Tujuan Saat Ini</span>
           <span class="px-2 py-1 bg-amber-100 text-amber-700 text-[10px] font-bold rounded">PRIORITAS</span>
         </div>
 
         <div class="p-5">
-          <h2 class="text-xl font-bold text-gray-800 mb-1">SDN 1 Surabaya</h2>
-          <p class="text-sm text-gray-500 mb-4 line-clamp-2">Jl. Contoh Pemuda No. 123, Kec. Gubeng, Kota Surabaya</p>
+          <h2 class="text-xl font-bold text-gray-800 mb-1">{{ activeTask.Sekolah.nama_sekolah }}</h2>
+          <p class="text-sm text-gray-500 mb-4 line-clamp-2">Titik Koordinat: {{ activeTask.Sekolah.latitude }}, {{ activeTask.Sekolah.longitude }}</p>
 
           <a :href="googleMapsLink" target="_blank" class="w-full flex justify-center items-center gap-2 bg-blue-50 text-blue-600 font-semibold py-2.5 rounded-lg border border-blue-100 mb-6">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"></path></svg>
@@ -158,6 +227,10 @@ const submitOtp = () => {
               {{ isLocating ? 'Melacak Satelit...' : 'Verifikasi Lokasi Saya' }}
             </button>
 
+            <button @click="simulasiLokasiTepat" class="text-[10px] text-gray-400 underline w-full text-center hover:text-emerald-500">
+              [Dev: Simulasi GPS Tiba di Titik]
+            </button>
+
             <div v-if="pesanGeofence" class="p-3 rounded-lg text-sm font-medium text-center border" :class="jarakValid ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-600 border-red-200'">
               {{ pesanGeofence }}
             </div>
@@ -178,11 +251,11 @@ const submitOtp = () => {
 
             <button
                 @click="submitOtp"
-                :disabled="!jarakValid"
+                :disabled="!jarakValid || isSubmitting"
                 class="w-full font-bold py-3.5 rounded-xl transition-all"
-                :class="!jarakValid ? 'bg-gray-200 text-gray-400 cursor-not-allowed' : 'bg-emerald-600 text-white shadow-lg hover:bg-emerald-700'"
+                :class="(!jarakValid || isSubmitting) ? 'bg-gray-200 text-gray-400 cursor-not-allowed' : 'bg-emerald-600 text-white shadow-lg hover:bg-emerald-700'"
             >
-              Selesaikan Pengiriman
+              {{ isSubmitting ? 'Memproses...' : 'Selesaikan Pengiriman' }}
             </button>
           </div>
         </div>

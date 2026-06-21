@@ -1,9 +1,14 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
 const routes = [
+    // {
+    //     path: '/',
+    //     redirect: '/login'
+    // },
     {
         path: '/',
-        redirect: '/login'
+        name: 'Landing',
+        component: () => import('../views/LandingView.vue')
     },
     {
         path: '/login',
@@ -88,3 +93,4 @@ router.beforeEach((to, from, next) => {
 })
 
 export default router
+

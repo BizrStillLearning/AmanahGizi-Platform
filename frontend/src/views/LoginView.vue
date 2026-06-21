@@ -14,7 +14,7 @@ const errors = reactive({
   general: ''
 })
 
-const handleLogin = () => {
+const handleLogin = async () => {
   errors.username = ''
   errors.password = ''
   errors.general = ''
@@ -32,9 +32,9 @@ const handleLogin = () => {
 
   if (!isValid) return
 
-  const isSuccess = authStore.login(username.value, password.value)
+  try {
+    await authStore.login(username.value, password.value)
 
-  if (isSuccess) {
     switch (authStore.role) {
       case 1:
         router.push('/auditor')
@@ -48,9 +48,11 @@ const handleLogin = () => {
       case 4:
         router.push('/kurir')
         break
+      default:
+        errors.general = 'Role tidak dikenali sistem.'
     }
-  } else {
-    errors.general = 'Username tidak ditemukan. Coba: admin, vendor, sekolah, atau kurir.'
+  } catch (error) {
+    errors.general = error.message
   }
 }
 </script>
@@ -103,4 +105,5 @@ const handleLogin = () => {
     </div>
   </div>
 </template>
+
 

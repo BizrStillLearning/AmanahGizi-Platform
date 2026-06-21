@@ -1,114 +1,135 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { useAuthStore } from '../../store/auth'
+import { useAuthStore } from '../../store/auth.js'
 
 const router = useRouter()
 const authStore = useAuthStore()
+const pengirimanList = ref([])
+const isLoading = ref(true)
 
-const manifesPengiriman = ref([
-  { sekolah: 'SDN 01 Surabaya', vendor: 'Dapur Barokah', kurir: 'Rudi H.', status: 'SUKSES', sisaWaktu: '' },
-  { sekolah: 'SDN 02 Rungkut', vendor: 'Dapur Barokah', kurir: 'Agus M.', status: 'DI JALAN', sisaWaktu: '00:45:00' },
-  { sekolah: 'SDN 03 Ketabang', vendor: 'Dapur Barokah', kurir: 'Dewi K.', status: 'DI JALAN', sisaWaktu: '01:15:00' },
-  { sekolah: 'SDN 04 Gubeng', vendor: 'Dapur Barokah', kurir: 'David H.', status: 'PROSES MASAK', sisaWaktu: '02:30:00' }
-])
+const fetchPengiriman = async () => {
+  try {
+    const response = await fetch('http://localhost:8080/api/v1/pengiriman', {
+      headers: {
+        'Authorization': `Bearer ${authStore.token}`
+      }
+    })
+    const data = await response.json()
+    if (response.ok) {
+      pengirimanList.value = data.data
+    }
+  } catch (error) {
+    console.error("Gagal mengambil data:", error)
+  } finally {
+    isLoading.value = false
+  }
+}
+
+const tugaskanKurir = async (id) => {
+  if (!confirm('Apakah makanan sudah siap dan diserahkan ke Kurir?')) return;
+
+  try {
+    const response = await fetch(`http://localhost:8080/api/v1/pengiriman/${id}/status`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${authStore.token}`
+      },
+      body: JSON.stringify({ status: 'DIKIRIM' })
+    })
+
+    if (response.ok) {
+      alert('Berhasil! Kurir sedang dalam perjalanan.')
+      fetchPengiriman()
+    } else {
+      const errorData = await response.json()
+      alert('Gagal: ' + errorData.error)
+    }
+  } catch (error) {
+    console.error("Error updating status:", error)
+  }
+}
 
 const handleLogout = () => {
   authStore.logout()
   router.push('/login')
 }
+
+onMounted(() => {
+  fetchPengiriman()
+})
 </script>
 
 <template>
-  <div class="min-h-screen bg-[#1e1e1e] text-gray-200 font-sans">
-    <nav class="bg-blue-600 px-6 py-3 flex justify-between items-center shadow-md">
-      <div class="flex items-center gap-6">
-        <span class="text-lg font-bold text-white flex items-center gap-2">
-          <div class="w-6 h-6 bg-white rounded flex items-center justify-center text-blue-600 text-xs">AG</div>
-          AmanahGizi Vendor
-        </span>
-        <div class="hidden md:flex gap-4 text-sm font-medium text-blue-100">
-          <button class="text-white border-b-2 border-white pb-1">Dashboard Dapur</button>
-          <button @click="router.push('/vendor/uji-gizi')" class="hover:text-white transition">Uji Gizi AI</button>
-          <button @click="router.push('/vendor/logistik')" class="hover:text-white transition">Logistik Lokal</button>
-          <button class="hover:text-white transition">Manajemen Armada</button>
-        </div>
-      </div>
-      <div class="flex items-center gap-6 text-white">
-        <div class="flex items-center gap-2 bg-blue-800 px-3 py-1 rounded text-sm font-mono">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-          01:30:15
-        </div>
-        <div class="flex items-center gap-4">
-          <span class="text-sm">Dapur Barokah</span>
-          <button @click="handleLogout" class="p-1 hover:text-red-300 transition">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg>
-          </button>
-        </div>
-      </div>
-    </nav>
+  <div class="min-h-screen bg-gray-50 p-8">
+    <div class="max-w-5xl mx-auto">
 
-    <main class="p-8 max-w-6xl mx-auto space-y-6">
+      <header class="flex justify-between items-center mb-8">
+        <div>
+          <h1 class="text-3xl font-bold text-gray-800">Dashboard Vendor</h1>
+          <p class="text-gray-500">Manajemen Dapur Umum & Logistik</p>
+        </div>
+        <button @click="handleLogout" class="px-4 py-2 bg-red-100 text-red-600 rounded-lg hover:bg-red-200 transition font-medium">
+          Logout
+        </button>
+      </header>
 
-      <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
-        <div class="bg-[#2a2a2a] p-6 rounded-xl border border-gray-700 shadow-sm flex flex-col justify-between">
-          <h3 class="text-xs font-medium text-gray-400 uppercase tracking-wider mb-2">Target Porsi Harian</h3>
-          <span class="text-4xl font-bold text-gray-100">420</span>
-        </div>
-        <div class="bg-[#2a2a2a] p-6 rounded-xl border border-gray-700 shadow-sm flex flex-col justify-between">
-          <h3 class="text-xs font-medium text-gray-400 uppercase tracking-wider mb-2">Siap Kirim (Lolos AI)</h3>
-          <span class="text-4xl font-bold text-emerald-400">280</span>
-        </div>
-        <div class="bg-[#2a2a2a] p-6 rounded-xl border border-gray-700 shadow-sm flex flex-col justify-between">
-          <h3 class="text-xs font-medium text-gray-400 uppercase tracking-wider mb-2">Di Perjalanan</h3>
-          <span class="text-4xl font-bold text-amber-400">140</span>
-        </div>
-        <div class="bg-[#2a2a2a] p-6 rounded-xl border border-gray-700 shadow-sm flex flex-col justify-between">
-          <h3 class="text-xs font-medium text-gray-400 uppercase tracking-wider mb-2">Sukses Diterima</h3>
-          <span class="text-4xl font-bold text-blue-400">0</span>
-        </div>
-      </div>
-
-      <div class="bg-[#2a2a2a] rounded-xl border border-gray-700 shadow-xl overflow-hidden mt-8">
-        <div class="p-6 border-b border-gray-700">
-          <h2 class="text-lg font-semibold text-gray-100 tracking-wide uppercase">Manifes Pengiriman Hari Ini</h2>
+      <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+        <div class="p-5 border-b border-gray-100 bg-gray-50">
+          <h2 class="font-semibold text-gray-700">Manifes Pengiriman Hari Ini</h2>
         </div>
 
-        <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse">
+        <div class="p-5">
+          <div v-if="isLoading" class="text-center py-10 text-gray-400">Memuat data...</div>
+
+          <table v-else class="w-full text-left border-collapse">
             <thead>
-            <tr class="bg-[#1e1e1e] text-gray-400 text-xs uppercase tracking-wider border-b border-gray-700">
-              <th class="p-4 font-medium">Sekolah Tujuan</th>
-              <th class="p-4 font-medium">Vendor</th>
-              <th class="p-4 font-medium">Kurir</th>
-              <th class="p-4 font-medium">Status</th>
-              <th class="p-4 font-medium">Sisa Waktu</th>
+            <tr class="text-sm text-gray-500 border-b">
+              <th class="pb-3 font-medium">ID</th>
+              <th class="pb-3 font-medium">Tujuan (Sekolah)</th>
+              <th class="pb-3 font-medium">Skor Gizi AI</th>
+              <th class="pb-3 font-medium">Status Saat Ini</th>
+              <th class="pb-3 font-medium text-right">Aksi</th>
             </tr>
             </thead>
-            <tbody class="text-sm">
-            <tr v-for="(item, index) in manifesPengiriman" :key="index" class="border-b border-gray-700 hover:bg-[#333333] transition-colors">
-              <td class="p-4 text-gray-200 font-medium">{{ item.sekolah }}</td>
-              <td class="p-4 text-gray-400">{{ item.vendor }}</td>
-              <td class="p-4 text-gray-400">{{ item.kurir }}</td>
-              <td class="p-4">
-                  <span
-                      class="px-3 py-1 rounded-full text-xs font-bold border"
-                      :class="{
-                      'bg-emerald-900/40 text-emerald-400 border-emerald-800': item.status === 'SUKSES',
-                      'bg-amber-900/40 text-amber-400 border-amber-800': item.status === 'DI JALAN',
-                      'bg-blue-900/40 text-blue-400 border-blue-800': item.status === 'PROSES MASAK'
-                    }"
-                  >
+            <tbody>
+            <tr v-for="item in pengirimanList" :key="item.ID" class="border-b last:border-0">
+              <td class="py-4 font-medium text-gray-900">#{{ item.ID }}</td>
+              <td class="py-4 text-gray-600">{{ item.Sekolah.nama_sekolah }}</td>
+              <td class="py-4">
+                  <span class="px-2 py-1 bg-green-100 text-green-700 text-xs rounded-full font-bold">
+                    {{ item.skor_gizi_ai }}/100
+                  </span>
+              </td>
+              <td class="py-4">
+                  <span class="px-3 py-1 rounded-full text-xs font-semibold"
+                        :class="{
+                          'bg-yellow-100 text-yellow-700': item.status === 'PROSES_MASAK',
+                          'bg-blue-100 text-blue-700': item.status === 'DIKIRIM',
+                          'bg-green-100 text-green-700': item.status === 'SELESAI'
+                        }">
                     {{ item.status }}
                   </span>
               </td>
-              <td class="p-4 text-gray-400 font-mono">{{ item.sisaWaktu || '-' }}</td>
+              <td class="py-4 text-right">
+                <button
+                    v-if="item.status === 'PROSES_MASAK'"
+                    @click="tugaskanKurir(item.ID)"
+                    class="px-4 py-2 bg-amber-500 text-white text-sm rounded-lg hover:bg-amber-600 transition font-medium">
+                  Tugaskan Kurir 🚚
+                </button>
+                <span v-else class="text-sm text-gray-400 italic">Sudah Ditugaskan</span>
+              </td>
+            </tr>
+            <tr v-if="pengirimanList.length === 0">
+              <td colspan="5" class="text-center py-8 text-gray-500">Belum ada jadwal pengiriman hari ini.</td>
             </tr>
             </tbody>
           </table>
         </div>
       </div>
 
-    </main>
+    </div>
   </div>
 </template>
