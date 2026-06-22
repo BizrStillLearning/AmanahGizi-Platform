@@ -16,6 +16,9 @@ func SetupRoutes(router *gin.Engine) {
 		protected.Use(middleware.RequireAuth())
 		{
 			protected.GET("/pengiriman", handlers.GetManifest)
+			protected.POST("/pengiriman", handlers.CreatePengiriman)
+			protected.POST("/pengiriman/:id/audit-gizi", handlers.AuditGizi)
+			protected.GET("/peta-kontrol", handlers.GetPetaKontrol)
 
 			protected.PATCH("/pengiriman/:id/status", handlers.UpdateStatus)
 			protected.PATCH("/pengiriman/:id/selesai", handlers.SelesaikanPengiriman)
@@ -28,6 +31,10 @@ func SetupRoutes(router *gin.Engine) {
 			protected.POST("/kurir/otp", middleware.RequireRole(4), func(c *gin.Context) {
 				c.JSON(200, gin.H{"message": "Endpoint verifikasi OTP Kurir"})
 			})
+
+			protected.POST("/vendor/logistik", handlers.CreateLogistik)
+			protected.GET("/vendor/logistik", handlers.GetLogistik)
+
 		}
 	}
 }

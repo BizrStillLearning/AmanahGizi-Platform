@@ -1,282 +1,193 @@
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { useAuthStore } from '../../store/auth'
+import DashboardLayout from '../../components/layout/DashboardLayout.vue'
+import api from '../../utils/api'
+import Swal from 'sweetalert2'
 
 const router = useRouter()
-const authStore = useAuthStore()
-
-const gpsStatus = ref('pasif')
-const isLocating = ref(false)
-const isSubmitting = ref(false)
-const pesanGeofence = ref('')
-const jarakValid = ref(false)
-const inputOtp = ref('')
-const errorOtp = ref('')
-const isLoading = ref(true)
 
 const activeTask = ref(null)
-const currentLat = ref(0)
-const currentLng = ref(0)
+const isLoading = ref(true)
+const isSubmitting = ref(false)
+const inputOTP = ref('')
 
-const googleMapsLink = computed(() => {
-  if (!activeTask.value) return '#'
-  return `https://www.google.com/maps/search/?api=1&query=${activeTask.value.Sekolah.latitude},${activeTask.value.Sekolah.longitude}`
-})
-
-const handleLogout = () => {
-  authStore.logout()
-  router.push('/login')
-}
-
-const fetchTugas = async () => {
+const fetchTugasKurir = async () => {
+  isLoading.value = true
   try {
-    const response = await fetch('http://localhost:8080/api/v1/pengiriman', {
-      headers: { 'Authorization': `Bearer ${authStore.token}` }
-    })
-    const data = await response.json()
-    if (response.ok && data.data.length > 0) {
-      const tugas = data.data.find(t => t.status === 'DIKIRIM')
-      activeTask.value = tugas || null
-    }
+    const response = await api.get('/pengiriman')
+    const semuaTugas = response.data.data || []
+    activeTask.value = semuaTugas.find(t => t.Status === 'DIKIRIM' || t.status === 'DIKIRIM') || null
   } catch (error) {
-    console.error("Gagal load tugas:", error)
+    console.error("Gagal menarik data tugas:", error)
   } finally {
     isLoading.value = false
   }
 }
 
-const hitungJarakHaversine = (lat1, lon1, lat2, lon2) => {
-  const R = 6371000
-  const dLat = (lat2 - lat1) * Math.PI / 180
-  const dLon = (lon2 - lon1) * Math.PI / 180
-  const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
-      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon/2) * Math.sin(dLon/2)
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a))
-  return R * c
-}
-
-const verifikasiLokasi = () => {
-  if (!activeTask.value) return
-
-  if (!navigator.geolocation) {
-    pesanGeofence.value = 'Browser Anda tidak mendukung sensor GPS.'
-    gpsStatus.value = 'error'
-    return
-  }
-
-  isLocating.value = true
-  pesanGeofence.value = ''
-
-  navigator.geolocation.getCurrentPosition(
-      (position) => {
-        gpsStatus.value = 'aktif'
-        currentLat.value = position.coords.latitude
-        currentLng.value = position.coords.longitude
-
-        const jarakMeter = hitungJarakHaversine(
-            activeTask.value.Sekolah.latitude, activeTask.value.Sekolah.longitude,
-            currentLat.value, currentLng.value
-        )
-        const jarakBulat = Math.round(jarakMeter)
-
-        if (jarakBulat <= 50) {
-          jarakValid.value = true
-          pesanGeofence.value = `Sukses! Anda berada di area sekolah (${jarakBulat}m). Silakan input OTP.`
-        } else {
-          jarakValid.value = false
-          pesanGeofence.value = `Posisi Anda terdeteksi di luar radius sekolah! (Jarak: ${jarakBulat}m)`
-        }
-        isLocating.value = false
-      },
-      (error) => {
-        gpsStatus.value = 'error'
-        isLocating.value = false
-        pesanGeofence.value = 'Gagal mengakses GPS. Pastikan izin lokasi aktif di browser.'
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-  )
-}
-
-const simulasiLokasiTepat = () => {
-  if (!activeTask.value) return
-  gpsStatus.value = 'aktif'
-  currentLat.value = activeTask.value.Sekolah.latitude
-  currentLng.value = activeTask.value.Sekolah.longitude
-  jarakValid.value = true
-  pesanGeofence.value = `[DEV MODE] Bypass GPS Sukses (0m). Silakan input OTP.`
-}
-
-const submitOtp = async () => {
-  errorOtp.value = ''
-
-  if (!inputOtp.value || inputOtp.value.length < 6) {
-    errorOtp.value = 'Token OTP harus berisi 6 digit angka.'
-    return
+const selesaikanTugas = () => {
+  if (inputOTP.value.length !== 6) {
+    return Swal.fire('Format Salah', 'PIN harus terdiri dari 6 digit angka.', 'warning')
   }
 
   isSubmitting.value = true
 
-  try {
-    const response = await fetch(`http://localhost:8080/api/v1/pengiriman/${activeTask.value.ID}/selesai`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${authStore.token}`
-      },
-      body: JSON.stringify({
-        otp: inputOtp.value,
-        latitude: currentLat.value,
-        longitude: currentLng.value
-      })
-    })
-
-    const data = await response.json()
-
-    if (response.ok) {
-      alert(`Berhasil! ${data.message}`)
-      activeTask.value = null
-      inputOtp.value = ''
-      jarakValid.value = false
-      pesanGeofence.value = ''
-    } else {
-      errorOtp.value = data.error
-    }
-  } catch (error) {
-    console.error("Error validasi:", error)
-    errorOtp.value = "Terjadi kesalahan sistem."
-  } finally {
+  if (!navigator.geolocation) {
     isSubmitting.value = false
+    return Swal.fire('Error GPS', 'Perangkat/Browser Anda tidak mendukung Geolocation.', 'error')
   }
+
+  navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const userLat = position.coords.latitude
+        const userLng = position.coords.longitude
+
+        try {
+          const response = await api.patch(`/pengiriman/${activeTask.value.ID}/selesai`, {
+            otp: inputOTP.value,
+            latitude: userLat,
+            longitude: userLng
+          })
+
+          await Swal.fire({
+            title: 'Akses Diterima!',
+            text: `Jarak Anda terkonfirmasi valid (${Math.round(response.data.jarak)} meter dari target). Distribusi Selesai!`,
+            icon: 'success',
+            confirmButtonColor: '#059669'
+          })
+
+          inputOTP.value = ''
+          fetchTugasKurir()
+        } catch (error) {
+          const errorMsg = error.response?.data?.error || 'Gagal memverifikasi penyerahan.'
+          Swal.fire('Verifikasi Ditolak', errorMsg, 'error')
+        } finally {
+          isSubmitting.value = false
+        }
+      },
+      (geoError) => {
+        isSubmitting.value = false
+        Swal.fire('Akses GPS Ditolak', 'Sistem mewajibkan akses lokasi untuk mencegah kecurangan. Izinkan GPS di browser Anda.', 'error')
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+  )
+}
+
+const handleLogout = () => {
+  localStorage.clear()
+  router.push('/login')
 }
 
 onMounted(() => {
-  fetchTugas()
+  fetchTugasKurir()
 })
+
+const navClass =
+    "px-4 py-2 rounded-full text-sm font-medium transition-all duration-200"
+
+const activeClass =
+    "bg-green-600 text-white shadow-md shadow-emerald-600/20"
 </script>
 
 <template>
-  <div class="min-h-screen bg-gray-100 flex flex-col max-w-[420px] mx-auto shadow-2xl relative font-sans">
+  <DashboardLayout>
 
-    <header class="bg-emerald-600 px-5 py-4 flex justify-between items-center sticky top-0 z-10 shadow-md">
-      <div class="flex items-center gap-2 text-white">
-        <div class="w-7 h-7 bg-white rounded-md flex items-center justify-center text-emerald-600 text-xs font-bold">AG</div>
-        <span class="font-bold tracking-wide">Kurir</span>
-      </div>
-      <div class="flex items-center gap-4 text-white">
-        <div class="flex items-center gap-1 text-[10px] font-medium bg-emerald-700 px-2 py-1 rounded-full">
-          <svg class="w-4 h-4" :class="gpsStatus === 'aktif' ? 'text-green-300' : 'text-red-300'" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
-          {{ gpsStatus === 'aktif' ? 'GPS OK' : 'GPS NONAKTIF' }}
+    <template #nav-menu>
+      <router-link
+          to="/kurir/dashboard"
+          :class="navClass"
+          :active-class="activeClass"
+      >
+        Tugas Aktif
+      </router-link>
+
+      <router-link
+          to="/kurir/riwayat"
+          :class="navClass"
+          :active-class="activeClass"
+      >
+        Riwayat Antar
+      </router-link>
+    </template>
+
+    <template #actions>
+      <div class="flex items-center gap-3 border-l border-gray-200 dark:border-gray-700 pl-4 ml-2">
+        <div class="w-8 h-8 rounded-full bg-amber-100 border border-amber-500 flex items-center justify-center text-amber-700 font-bold text-xs">
+          K
         </div>
-        <button @click="handleLogout" class="p-1 hover:text-emerald-200 transition-colors">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg>
+        <button @click="handleLogout" class="text-sm font-medium text-red-600 dark:text-red-400 hover:underline">
+          Logout
         </button>
       </div>
-    </header>
+    </template>
 
-    <main class="flex-1 p-5 overflow-y-auto pb-24 space-y-5">
-      <div class="grid grid-cols-2 gap-4">
-        <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200">
-          <p class="text-xs text-gray-500 font-medium mb-1">Sisa Antaran</p>
-          <p class="text-2xl font-bold text-gray-800">{{ activeTask ? '1' : '0' }} <span class="text-sm font-normal text-gray-400">Sekolah</span></p>
+    <div class="max-w-3xl mx-auto space-y-6 mt-4">
+
+      <div class="bg-white dark:bg-amanah-card p-6 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm flex justify-between items-center transition-colors">
+        <div>
+          <h1 class="text-2xl font-bold text-gray-800 dark:text-gray-100">Tugas Pengantaran Aktif</h1>
+          <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">Sistem Segel Pintar (Smart Lock GPS)</p>
         </div>
-        <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200">
-          <p class="text-xs text-gray-500 font-medium mb-1">Insentif Hari Ini</p>
-          <p class="text-2xl font-bold text-emerald-600">Rp 45<span class="text-sm font-normal">Rb</span></p>
-        </div>
+        <button @click="fetchTugasKurir" class="p-2 bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors">
+          <svg class="w-5 h-5" :class="{'animate-spin text-amber-500': isLoading}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+        </button>
       </div>
 
-      <div v-if="isLoading" class="text-center py-10 text-gray-400 animate-pulse">
-        Menyinkronkan data dengan satelit...
+      <div v-if="isLoading" class="bg-white dark:bg-amanah-card p-10 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm animate-pulse flex flex-col items-center">
+        <div class="w-16 h-16 bg-gray-200 dark:bg-gray-700 rounded-full mb-4"></div>
+        <div class="h-6 w-48 bg-gray-200 dark:bg-gray-700 rounded mb-2"></div>
       </div>
 
-      <div v-else-if="!activeTask" class="bg-white p-8 rounded-xl border border-gray-200 text-center shadow-sm">
-        <div class="text-4xl mb-4">☕</div>
-        <h2 class="text-lg font-bold text-gray-700">Tidak Ada Tugas</h2>
-        <p class="text-gray-500 text-sm">Standby. Menunggu Vendor dapur umum menyerahkan logistik.</p>
+      <div v-else-if="!activeTask" class="bg-white dark:bg-amanah-card p-12 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm text-center transition-colors">
+        <div class="text-6xl mb-6">🛵</div>
+        <h2 class="text-xl font-bold text-gray-800 dark:text-gray-100">Anda Sedang Stanby</h2>
+        <p class="text-gray-500 dark:text-gray-400 mt-2">Belum ada tugas pengantaran yang diserahkan oleh Dapur Vendor ke Anda saat ini.</p>
       </div>
 
-      <div v-else class="bg-white rounded-xl shadow-sm border-2 border-emerald-100 overflow-hidden">
-        <div class="bg-emerald-50 px-5 py-3 border-b border-emerald-100 flex justify-between items-center">
-          <span class="text-xs font-bold text-emerald-800 uppercase tracking-wider">Tujuan Saat Ini</span>
-          <span class="px-2 py-1 bg-amber-100 text-amber-700 text-[10px] font-bold rounded">PRIORITAS</span>
-        </div>
+      <div v-else class="bg-white dark:bg-amanah-card rounded-xl border-2 border-amber-400 dark:border-amber-600 shadow-lg overflow-hidden transition-colors">
 
-        <div class="p-5">
-          <h2 class="text-xl font-bold text-gray-800 mb-1">{{ activeTask.Sekolah.nama_sekolah }}</h2>
-          <p class="text-sm text-gray-500 mb-4 line-clamp-2">Titik Koordinat: {{ activeTask.Sekolah.latitude }}, {{ activeTask.Sekolah.longitude }}</p>
-
-          <a :href="googleMapsLink" target="_blank" class="w-full flex justify-center items-center gap-2 bg-blue-50 text-blue-600 font-semibold py-2.5 rounded-lg border border-blue-100 mb-6">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"></path></svg>
-            Buka Navigasi Rute
-          </a>
-
-          <hr class="border-gray-100 mb-6" />
-
-          <div class="space-y-4">
-            <h3 class="text-sm font-bold text-gray-700 uppercase tracking-widest text-center">Serah Terima Logistik</h3>
-
-            <button
-                @click="verifikasiLokasi"
-                :disabled="isLocating"
-                class="w-full py-3 rounded-lg font-bold flex justify-center items-center gap-2 transition-all"
-                :class="isLocating ? 'bg-gray-100 text-gray-400' : 'bg-gray-800 text-white hover:bg-gray-900 shadow-md'"
-            >
-              <svg v-if="isLocating" class="animate-spin h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-              <svg v-else class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
-              {{ isLocating ? 'Melacak Satelit...' : 'Verifikasi Lokasi Saya' }}
-            </button>
-
-            <button @click="simulasiLokasiTepat" class="text-[10px] text-gray-400 underline w-full text-center hover:text-emerald-500">
-              [Dev: Simulasi GPS Tiba di Titik]
-            </button>
-
-            <div v-if="pesanGeofence" class="p-3 rounded-lg text-sm font-medium text-center border" :class="jarakValid ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-600 border-red-200'">
-              {{ pesanGeofence }}
+        <div class="bg-amber-50 dark:bg-amber-900/20 p-6 border-b border-amber-100 dark:border-amber-800">
+          <div class="flex items-start justify-between">
+            <div>
+              <span class="px-3 py-1 bg-amber-200 text-amber-800 dark:bg-amber-500/30 dark:text-amber-300 text-xs font-bold rounded-full uppercase tracking-wider">Target Lokasi</span>
+              <h2 class="text-2xl font-bold text-gray-800 dark:text-gray-100 mt-3">{{ activeTask?.Sekolah?.nama_sekolah || 'Nama Sekolah' }}</h2>
+              <p class="text-sm text-gray-600 dark:text-gray-400 mt-1 font-mono">Lat: {{ activeTask?.Sekolah?.latitude }} | Lng: {{ activeTask?.Sekolah?.longitude }}</p>
             </div>
-
-            <div class="pt-2">
-              <label class="block text-xs font-bold text-gray-500 mb-2 text-center" :class="{'opacity-50': !jarakValid}">Masukkan 6-Digit Token dari Guru</label>
-              <input
-                  v-model="inputOtp"
-                  type="text"
-                  maxlength="6"
-                  placeholder="• • • • • •"
-                  :disabled="!jarakValid"
-                  class="w-full text-center text-3xl tracking-[1em] font-bold py-4 bg-gray-50 border-2 rounded-xl outline-none transition-all"
-                  :class="!jarakValid ? 'border-gray-200 text-gray-300 bg-gray-100 cursor-not-allowed' : 'border-emerald-500 text-emerald-700 bg-white focus:ring-4 ring-emerald-100'"
-              />
-              <span v-if="errorOtp" class="text-red-500 text-xs mt-2 block text-center font-medium">{{ errorOtp }}</span>
-            </div>
-
-            <button
-                @click="submitOtp"
-                :disabled="!jarakValid || isSubmitting"
-                class="w-full font-bold py-3.5 rounded-xl transition-all"
-                :class="(!jarakValid || isSubmitting) ? 'bg-gray-200 text-gray-400 cursor-not-allowed' : 'bg-emerald-600 text-white shadow-lg hover:bg-emerald-700'"
-            >
-              {{ isSubmitting ? 'Memproses...' : 'Selesaikan Pengiriman' }}
-            </button>
+            <div class="w-12 h-12 bg-amber-100 dark:bg-amber-800/50 rounded-full flex items-center justify-center text-2xl shadow-sm">🏫</div>
           </div>
         </div>
-      </div>
-    </main>
 
-    <nav class="bg-white border-t border-gray-200 fixed bottom-0 w-full max-w-[420px] flex justify-around items-center pb-safe pt-2 px-2 z-20 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
-      <button class="flex flex-col items-center p-2 text-emerald-600 w-full">
-        <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path></svg>
-        <span class="text-[10px] font-bold">Tugas Aktif</span>
-      </button>
-      <button class="flex flex-col items-center p-2 text-gray-400 hover:text-emerald-500 transition-colors w-full">
-        <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-        <span class="text-[10px] font-medium">Riwayat Insentif</span>
-      </button>
-    </nav>
-  </div>
+        <div class="p-8 text-center space-y-6">
+          <div>
+            <h3 class="text-lg font-bold text-gray-800 dark:text-gray-200">Buka Segel Makanan</h3>
+            <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">Minta 6 digit PIN dari pihak sekolah (guru piket) saat Anda tiba di lokasi.</p>
+          </div>
+
+          <div class="max-w-xs mx-auto">
+            <input
+                v-model="inputOTP"
+                type="text"
+                maxlength="6"
+                placeholder="••••••"
+                class="w-full text-center text-4xl font-mono tracking-[0.5em] font-black text-gray-800 dark:text-gray-100 bg-gray-50 dark:bg-[#1e1e1e] border-2 border-gray-300 dark:border-gray-600 rounded-xl py-4 focus:outline-none focus:border-amber-500 transition-colors placeholder:font-sans placeholder:tracking-normal placeholder:font-medium placeholder:text-gray-300 dark:placeholder:text-gray-700"
+            >
+          </div>
+
+          <button
+              @click="selesaikanTugas"
+              :disabled="isSubmitting || inputOTP.length < 6"
+              class="w-full max-w-xs mx-auto py-4 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-xl shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+          >
+            <span v-if="isSubmitting" class="flex items-center gap-2">
+              <svg class="w-5 h-5 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+              Memverifikasi GPS...
+            </span>
+            <span v-else>Verifikasi & Selesaikan Tugas</span>
+          </button>
+        </div>
+
+      </div>
+    </div>
+  </DashboardLayout>
 </template>
 
-<style scoped>
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 16px);
-}
-</style>

@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import api from '../utils/api'
 
 export const useAuthStore = defineStore('auth', {
     state: () => ({
@@ -11,19 +12,9 @@ export const useAuthStore = defineStore('auth', {
     actions: {
         async login(username, password) {
             try {
-                const response = await fetch('http://localhost:8080/api/v1/login', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({ username, password })
-                })
+                const response = await api.post('/login', { username, password })
 
-                const data = await response.json()
-
-                if (!response.ok) {
-                    throw new Error(data.error || 'Terjadi kesalahan pada server')
-                }
+                const data = response.data
 
                 this.token = data.token
                 this.role = data.role
@@ -36,7 +27,9 @@ export const useAuthStore = defineStore('auth', {
                 return true
             } catch (error) {
                 console.error("Login failed:", error)
-                throw error
+
+                const errorMessage = error.response?.data?.error || 'Terjadi kesalahan pada server'
+                throw new Error(errorMessage)
             }
         },
 

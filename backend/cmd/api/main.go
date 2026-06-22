@@ -2,7 +2,6 @@ package main
 
 import (
 	"log"
-	"net/http"
 
 	"backend/internal/config"
 	"backend/internal/routes"
@@ -14,7 +13,7 @@ import (
 func main() {
 	config.ConnectDatabase()
 
-	config.SeedUsers()
+	config.RunSeeder(config.DB)
 
 	router := gin.Default()
 
@@ -27,13 +26,6 @@ func main() {
 	}))
 
 	routes.SetupRoutes(router)
-
-	router.GET("/api/v1/health", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{
-			"status":  "success",
-			"message": "AmanahGizi Backend Engine is running securely.",
-		})
-	})
 
 	log.Println("Server backend beroperasi di http://localhost:8080")
 	if err := router.Run(":8080"); err != nil {

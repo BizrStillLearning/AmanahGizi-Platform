@@ -1,55 +1,107 @@
 <script setup>
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
-const router = useRouter()
+import { ref, onMounted } from 'vue'
+import api from '../../utils/api'
+import DashboardLayout from "../../components/layout/DashboardLayout.vue";
 
-const dataRiwayat = ref([
-  { sekolah: 'SDN 1 Surabaya', tanggal: '19 Jun 2026', jam: '10:45 WIB', insentif: 'Rp 15.000' },
-  { sekolah: 'SDN 12 Wonokromo', tanggal: '18 Jun 2026', jam: '11:10 WIB', insentif: 'Rp 15.000' },
-  { sekolah: 'SDN 02 Rungkut', tanggal: '18 Jun 2026', jam: '09:30 WIB', insentif: 'Rp 15.000' }
-])
+const riwayatAntar = ref([])
+const isLoading = ref(true)
+
+const fetchRiwayat = async () => {
+  isLoading.value = true
+  try {
+    const response = await api.get('/pengiriman')
+    riwayatAntar.value = response.data.data.filter(item => item.status === 'SELESAI' || item.Status === 'SELESAI')
+  } catch (error) {
+    console.error("Gagal menarik data riwayat:", error)
+  } finally {
+    isLoading.value = false
+  }
+}
+
+onMounted(() => {
+  fetchRiwayat()
+})
+
+const navClass =
+    "px-4 py-2 rounded-full text-sm font-medium transition-all duration-200"
+
+const activeClass =
+    "bg-green-600 text-white shadow-md shadow-emerald-600/20"
 </script>
 
 <template>
-  <div class="min-h-screen bg-gray-50 flex flex-col max-w-[420px] mx-auto shadow-2xl relative font-sans">
+  <DashboardLayout>
 
-    <header class="bg-emerald-600 px-5 py-4 flex justify-between items-center sticky top-0 z-10 shadow-md text-white">
-      <div class="flex items-center gap-2">
-        <div class="w-7 h-7 bg-white rounded-md flex items-center justify-center text-emerald-600 text-xs font-bold">AG</div>
-        <span class="font-bold tracking-wide">Riwayat Insentif</span>
+    <template #nav-menu>
+      <router-link
+          to="/kurir/dashboard"
+          :class="navClass"
+          :active-class="activeClass"
+      >
+        Tugas Aktif
+      </router-link>
+
+      <router-link
+          to="/kurir/riwayat"
+          :class="navClass"
+          :active-class="activeClass"
+      >
+        Riwayat Antar
+      </router-link>
+    </template>
+
+    <template #actions>
+      <div class="flex items-center gap-3 border-l border-gray-200 dark:border-gray-700 pl-4 ml-2">
+        <div class="w-8 h-8 rounded-full bg-amber-100 border border-amber-500 flex items-center justify-center text-amber-700 font-bold text-xs">
+          K
+        </div>
+        <button @click="handleLogout" class="text-sm font-medium text-red-600 dark:text-red-400 hover:underline">
+          Logout
+        </button>
       </div>
-    </header>
+    </template>
 
-    <main class="flex-1 p-5 overflow-y-auto pb-24">
-      <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-        <div class="p-4 border-b border-gray-100 flex justify-between items-center" v-for="(riwayat, idx) in dataRiwayat" :key="idx">
-          <div>
-            <h3 class="font-bold text-gray-800 text-sm">{{ riwayat.sekolah }}</h3>
-            <p class="text-xs text-gray-500 mt-1">{{ riwayat.tanggal }} • {{ riwayat.jam }}</p>
-          </div>
-          <span class="font-bold text-emerald-600">{{ riwayat.insentif }}</span>
+    <div class="max-w-4xl mx-auto space-y-6">
+      <div class="bg-white dark:bg-amanah-card p-6 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm transition-colors">
+        <h1 class="text-2xl font-bold text-gray-800 dark:text-gray-100">Riwayat Pengantaran</h1>
+        <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">Catatan logistik harian Anda yang telah terverifikasi oleh sistem.</p>
+      </div>
+
+      <div class="bg-white dark:bg-amanah-card rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden transition-colors">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+            <tr class="bg-gray-50 dark:bg-[#1e1e1e] text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wider border-b border-gray-200 dark:border-gray-700">
+              <th class="p-4 font-medium">ID Tugas</th>
+              <th class="p-4 font-medium">Sekolah Tujuan</th>
+              <th class="p-4 font-medium">Dapur Vendor</th>
+              <th class="p-4 font-medium text-center">Status</th>
+            </tr>
+            </thead>
+            <tbody class="text-sm">
+            <tr v-if="isLoading">
+              <td colspan="4" class="p-8 text-center text-gray-400 font-medium animate-pulse">Menarik catatan dari server...</td>
+            </tr>
+            <tr v-else-if="riwayatAntar.length === 0">
+              <td colspan="4" class="p-8 text-center text-gray-500 italic">Belum ada riwayat pengantaran yang diselesaikan.</td>
+            </tr>
+            <tr v-else v-for="item in riwayatAntar" :key="item.ID" class="border-b border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-[#333333] transition-colors">
+              <td class="p-4 font-mono font-bold text-gray-800 dark:text-gray-200">#{{ item.ID }}</td>
+              <td class="p-4 font-medium text-gray-700 dark:text-gray-300">{{ item.Sekolah?.nama_sekolah }}</td>
+              <td class="p-4 text-gray-600 dark:text-gray-400">{{ item.Vendor?.username }}</td>
+              <td class="p-4 text-center">
+                <span class="px-3 py-1 bg-emerald-50 text-emerald-600 border border-emerald-200 dark:bg-emerald-900/40 dark:text-emerald-400 dark:border-emerald-800 rounded-full text-xs font-bold uppercase tracking-wider">
+                  Selesai
+                </span>
+              </td>
+            </tr>
+            </tbody>
+          </table>
         </div>
       </div>
-    </main>
+    </div>
 
-    <nav class="bg-white border-t border-gray-200 fixed bottom-0 w-full max-w-[420px] flex justify-around items-center pb-safe pt-2 px-2 z-20">
-      <button @click="router.push('/kurir')" class="flex flex-col items-center p-2 text-gray-400 w-full">
-        <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path></svg>
-        <span class="text-[10px] font-medium">Tugas Aktif</span>
-      </button>
-      <button class="flex flex-col items-center p-2 text-emerald-600 w-full">
-        <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-        <span class="text-[10px] font-bold">Riwayat Insentif</span>
-      </button>
-    </nav>
-  </div>
+  </DashboardLayout>
+
+
 </template>
-
-<style scoped>
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 16px);
-}
-</style>
-
-
-

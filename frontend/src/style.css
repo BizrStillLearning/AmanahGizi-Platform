@@ -1,1 +1,10 @@
 @import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+    --color-amanah-dark: #1E1E1E;
+    --color-amanah-card: #2A2A2A;
+    --color-amanah-green: #00C853;
+    --color-amanah-blue: #2962FF;
+}

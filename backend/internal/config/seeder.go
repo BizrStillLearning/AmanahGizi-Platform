@@ -1,62 +1,56 @@
 package config
 
 import (
-	"log"
-
 	"backend/internal/models"
 	"backend/pkg/utils"
+	"log"
+
+	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
 )
 
-func SeedUsers() {
-	var count int64
-	DB.Model(&models.User{}).Count(&count)
+func RunSeeder(db *gorm.DB) {
+	log.Println("Memulai injeksi data (Seeding) ke PostgreSQL...")
 
-	if count > 0 {
-		return
-	}
-
-	log.Println("Tabel users kosong. Menjalankan proses Seeding data awal...")
-
-	hashedPassword, err := utils.HashPassword("password123")
-	if err != nil {
-		log.Fatalf("Gagal melakukan hashing password: %v", err)
-	}
+	hashedPassword, _ := bcrypt.GenerateFromPassword([]byte("rahasia123"), bcrypt.DefaultCost)
+	pass := string(hashedPassword)
 
 	users := []models.User{
-		{Username: "admin", PasswordHash: hashedPassword, Role: 1},
-		{Username: "vendor", PasswordHash: hashedPassword, Role: 2},
-		{Username: "sekolah", PasswordHash: hashedPassword, Role: 3},
-		{Username: "kurir", PasswordHash: hashedPassword, Role: 4},
+		{ID: 1, Username: "auditor_dinas", PasswordHash: pass, Role: 1},
+		{ID: 2, Username: "vendor_dapur", PasswordHash: pass, Role: 2},
+		{ID: 3, Username: "sdn_ketabang1", PasswordHash: pass, Role: 3},
+		{ID: 4, Username: "kurir_armada1", PasswordHash: pass, Role: 4},
 	}
 
-	if err := DB.Create(&users).Error; err != nil {
-		log.Fatalf("Gagal menyuntikkan data seeder: %v", err)
-	}
-
-	log.Println("Seeding selesai! 4 akun default (admin, vendor, sekolah, kurir) berhasil dibuat dengan password: password123")
-
-	var countSekolah int64
-	DB.Model(&models.Sekolah{}).Count(&countSekolah)
-
-	if countSekolah == 0 {
-		sekolahDummy := models.Sekolah{
-			NamaSekolah: "SDN Ketabang 1 Surabaya",
-			Latitude:    -2.733056,
-			Longitude:   112.742778,
-			UserID:      3,
+	for _, u := range users {
+		var existingUser models.User
+		if err := db.Where("username = ?", u.Username).First(&existingUser).Error; err == nil {
+			db.Model(&existingUser).Updates(u)
+		} else {
+			db.Create(&u)
 		}
-		DB.Create(&sekolahDummy)
-		log.Println("Data Sekolah (Geofence Target) berhasil disuntikkan.")
-
-		pengirimanDummy := models.Pengiriman{
-			VendorID:     2,
-			SekolahID:    1,
-			KurirID:      4,
-			TokenRahasia: "889922",
-			Status:       "PROSES_MASAK",
-			SkorGiziAi:   95,
-		}
-		DB.Create(&pengirimanDummy)
-		log.Println("Data Manifes Pengiriman berhasil disuntikkan.")
 	}
+
+	sekolah := models.Sekolah{
+		ID:          1,
+		UserID:      3,
+		NamaSekolah: "SDN Ketabang I",
+		Latitude:    -7.258832,
+		Longitude:   112.747125,
+	}
+	db.Save(&sekolah)
+
+	pengiriman := models.Pengiriman{
+		ID:           1,
+		VendorID:     2,
+		SekolahID:    sekolah.ID,
+		KurirID:      4,
+		Status:       "PROSES_MASAK",
+		TokenRahasia: utils.GenerateRandomOTP(),
+		SkorGiziAi:   0,
+		Rating:       0,
+	}
+	db.Save(&pengiriman)
+
+	log.Println("Injeksi data selesai. Semua relasi telah diperbarui.")
 }

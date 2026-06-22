@@ -1,14 +1,20 @@
 package handlers
 
 import (
-	"backend/pkg/utils"
-	"fmt"
-	"net/http"
-
 	"backend/internal/config"
 	"backend/internal/models"
+	"backend/pkg/utils"
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"regexp"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/generative-ai-go/genai"
+	"google.golang.org/api/option"
 )
 
 type UpdateStatusInput struct {
@@ -24,6 +30,11 @@ type SelesaikanPengirimanInput struct {
 type EvaluasiInput struct {
 	Rating  int    `json:"rating" binding:"required,min=1,max=5"`
 	Catatan string `json:"catatan"`
+}
+
+type BuatPengirimanInput struct {
+	SekolahID uint `json:"sekolah_id" binding:"required"`
+	KurirID   uint `json:"kurir_id" binding:"required"`
 }
 
 func GetManifest(c *gin.Context) {
@@ -156,4 +167,131 @@ func SubmitEvaluasi(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Evaluasi berhasil disimpan!"})
+}
+
+func AuditGizi(c *gin.Context) {
+	idPengiriman := c.Param("id")
+
+	file, header, err := c.Request.FormFile("foto_makanan")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Foto makanan tidak ditemukan"})
+		return
+	}
+	defer file.Close()
+
+	fileBytes, err := io.ReadAll(file)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal membaca file gambar"})
+		return
+	}
+
+	ctx := context.Background()
+	apiKey := os.Getenv("GEMINI_API_KEY")
+	if apiKey == "" {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "API Key Gemini belum dikonfigurasi"})
+		return
+	}
+
+	client, err := genai.NewClient(ctx, option.WithAPIKey(apiKey))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menginisialisasi AI client"})
+		return
+	}
+	defer client.Close()
+
+	model := client.GenerativeModel("gemini-1.5-flash")
+	prompt := genai.Text(`Anda adalah AI Ahli Gizi. Analisis foto makanan ini.
+Evaluasi kelengkapan gizi makro (Karbohidrat, Protein, Sayur/Serat).
+Berikan nilai skor gizi keseluruhan dari 1 hingga 100.
+PENTING: Balasan Anda HARUS diakhiri dengan baris persis seperti ini: "SKOR: [angka]".`)
+
+	imgData := genai.ImageData(header.Header.Get("Content-Type"), fileBytes)
+
+	resp, err := model.GenerateContent(ctx, imgData, prompt)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memproses gambar melalui AI: " + err.Error()})
+		return
+	}
+
+	var aiResponseText string
+	if len(resp.Candidates) > 0 && len(resp.Candidates[0].Content.Parts) > 0 {
+		aiResponseText = fmt.Sprintf("%v", resp.Candidates[0].Content.Parts[0])
+	}
+
+	re := regexp.MustCompile(`SKOR:\s*(\d+)`)
+	matches := re.FindStringSubmatch(aiResponseText)
+	skorGizi := 80
+
+	if len(matches) > 1 {
+		skorGizi, _ = strconv.Atoi(matches[1])
+	}
+
+	if err := config.DB.Model(&models.Pengiriman{}).Where("id = ?", idPengiriman).Update("skor_gizi_ai", skorGizi).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menyimpan skor ke database"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Audit gizi berhasil diselesaikan",
+		"skor":    skorGizi,
+		"detail":  aiResponseText,
+	})
+}
+
+func CreatePengiriman(c *gin.Context) {
+	userIDFloat, _ := c.Get("user_id")
+	vendorID := uint(userIDFloat.(float64))
+
+	var input BuatPengirimanInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Pilihan sekolah atau kurir tidak valid"})
+		return
+	}
+
+	tokenAcak := utils.GenerateRandomOTP()
+
+	pengiriman := models.Pengiriman{
+		Status:       "PROSES_MASAK",
+		SkorGiziAi:   0,
+		Rating:       0,
+		TokenRahasia: tokenAcak,
+		VendorID:     vendorID,
+		SekolahID:    input.SekolahID,
+		KurirID:      input.KurirID,
+	}
+
+	if err := config.DB.Create(&pengiriman).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal membuat penugasan armada"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Penugasan kurir berhasil didaftarkan ke database!", "data": pengiriman})
+}
+
+func GetPetaKontrol(c *gin.Context) {
+	var pengirimans []models.Pengiriman
+
+	err := config.DB.Preload("Sekolah").Find(&pengirimans).Error
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal mengambil data spasial"})
+		return
+	}
+
+	var responseData []map[string]interface{}
+	for _, p := range pengirimans {
+		if p.Sekolah.ID != 0 {
+			responseData = append(responseData, map[string]interface{}{
+				"id":     p.ID,
+				"nama":   p.Sekolah.NamaSekolah,
+				"lat":    p.Sekolah.Latitude,
+				"lng":    p.Sekolah.Longitude,
+				"status": p.Status,
+			})
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Data spasial berhasil diambil",
+		"data":    responseData,
+	})
 }
