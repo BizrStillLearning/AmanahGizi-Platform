@@ -36,6 +36,20 @@ func ConnectDatabase() {
 	DB = database
 	log.Println("Koneksi ke PostgreSQL via Docker berhasil didirikan!")
 
+	err = DB.Migrator().DropTable(&models.Pengiriman{}, &models.Sekolah{}, &models.User{})
+	if err != nil {
+		log.Println("Gagal menghapus tabel lama:", err)
+	}
+
+	err = DB.AutoMigrate(
+		&models.User{},
+		&models.Sekolah{},
+		&models.Pengiriman{},
+	)
+	if err != nil {
+		log.Fatal("Gagal melakukan auto-migrate database: ", err)
+	}
+
 	err = DB.AutoMigrate(&models.User{}, &models.Sekolah{}, &models.Pengiriman{}, &models.Logistik{})
 	if err != nil {
 		log.Fatalf("Gagal melakukan auto-migrate database: %v", err)

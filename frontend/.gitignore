@@ -27,5 +27,5 @@ dist-ssr
 
 /bin
 /main
-
+.env
 .DS_Store

@@ -16,14 +16,13 @@ func SetupRoutes(router *gin.Engine) {
 		protected.Use(middleware.RequireAuth())
 		{
 			protected.GET("/pengiriman", handlers.GetManifest)
-			protected.POST("/pengiriman", handlers.CreatePengiriman)
+			protected.POST("/pengiriman/rencana", handlers.PreAuditRencanaMenu)
 			protected.POST("/pengiriman/:id/audit-gizi", handlers.AuditGizi)
 			protected.GET("/peta-kontrol", handlers.GetPetaKontrol)
-
 			protected.PATCH("/pengiriman/:id/status", handlers.UpdateStatus)
-			protected.PATCH("/pengiriman/:id/selesai", handlers.SelesaikanPengiriman)
+			protected.POST("/pengiriman/:id/selesaikan", handlers.SelesaikanPengiriman)
+			protected.POST("/pengiriman/:id/evaluasi", handlers.SubmitEvaluasi)
 
-			protected.PATCH("/pengiriman/:id/evaluasi", handlers.SubmitEvaluasi)
 			protected.GET("/auditor/rekap", middleware.RequireRole(1), func(c *gin.Context) {
 				c.JSON(200, gin.H{"message": "Selamat datang di ruang rahasia Auditor"})
 			})
@@ -34,7 +33,6 @@ func SetupRoutes(router *gin.Engine) {
 
 			protected.POST("/vendor/logistik", handlers.CreateLogistik)
 			protected.GET("/vendor/logistik", handlers.GetLogistik)
-
 		}
 	}
 }

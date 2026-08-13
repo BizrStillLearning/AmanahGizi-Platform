@@ -10,7 +10,7 @@ import (
 )
 
 func RunSeeder(db *gorm.DB) {
-	log.Println("Memulai injeksi data (Seeding) ke PostgreSQL...")
+	log.Println("Memulai injeksi data (Seeding) ke PostgreSQL dengan skema V3...")
 
 	hashedPassword, _ := bcrypt.GenerateFromPassword([]byte("rahasia123"), bcrypt.DefaultCost)
 	pass := string(hashedPassword)
@@ -41,16 +41,21 @@ func RunSeeder(db *gorm.DB) {
 	db.Save(&sekolah)
 
 	pengiriman := models.Pengiriman{
-		ID:           1,
-		VendorID:     2,
-		SekolahID:    sekolah.ID,
-		KurirID:      4,
-		Status:       "PROSES_MASAK",
-		TokenRahasia: utils.GenerateRandomOTP(),
-		SkorGiziAi:   0,
-		Rating:       0,
+		ID:                  1,
+		VendorID:            2,
+		SekolahID:           sekolah.ID,
+		KurirID:             4,
+		ResepRencana:        "Nasi Putih 100g, Ayam Goreng 80g, Tempe Balado 50g, Sayur Bayam 50g, Buah Pisang 1 buah",
+		SkorGiziRencana:     85,
+		FotoSampelRealisasi: "",
+		SkorGiziRealisasi:   0,
+		IsEmergencyBypass:   false,
+		Status:              "PROSES_MASAK",
+		TokenRahasia:        utils.GenerateRandomOTP(),
+		Rating:              0,
+		Catatan:             "",
 	}
 	db.Save(&pengiriman)
 
-	log.Println("Injeksi data selesai. Semua relasi telah diperbarui.")
+	log.Println("Injeksi data selesai. Seluruh relasi V3 telah diperbarui.")
 }
